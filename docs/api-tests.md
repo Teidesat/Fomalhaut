@@ -36,3 +36,40 @@
 - getHealth() desde el navegador → OK, CORS permitido para http://localhost:20001 
 - getLogs({level:"INFO"}) → 12 logs, orden más reciente primero 
 - Servidor parado → mensaje "No se pudo conectar con el servidor central" 
+
+## GET /api/bridge/historical/commands
+- Sin filtros → 200, 2 comandos (message_type "CM", parameters objeto, execution_time null)
+- NO incluye `id`: CommandSerializer lo genera, pero el endpoint declara
+  response=List[CommandMessageSchema] (sin id) y Django Ninja lo filtra.
+  Impacto: no se puede identificar un comando concreto desde el cliente.
+- Orden: más antiguo primero (incidencia 6 confirmada). Las Meta de los modelos
+  hijos no heredan ordering=["-timestamp"]. Fomalhaut ordena en cliente.
+- Filtro status=FAILED → solo TAKE_PICTURE / status=SENT → [], RESPUESTA CORRECTA
+
+## GET /api/bridge/historical/events
+- Sin filtros → 200, 3 eventos. Tampoco incluye `id` (EventMessageSchema no lo tiene).
+- severity=CRITICAL → solo OVERTEMP / severity=INFO → solo LINK_ACQUIRED
+- INCIDENCIA 4 CONFIRMADA: el filtro `source` distingue mayúsculas.
+  source=satellite → solo WATCHDOG_RESET; source=SATELLITE → solo OVERTEMP.
+  Una alarma CRITICAL guardada con "SATELLITE" es invisible al filtrar por "satellite".
+  Propuesta: normalizar source/destination a minúsculas al guardar, o filtrar con __iexact.
+
+  ## GET /api/bridge/historical/status
+- Sin filtros → 200, 2 estados (state como objeto, mode correcto)
+- message_type real = "ST" pero la documentación (StatusMessageSchema) dice "SM".
+  Dos definiciones distintas: models.py MessageType.STATUS='ST' vs schemas.py MessageType.STATUS="SM".
+- Sin `id` y orden más antiguo primero (igual que commands y events).
+- Filtro mode=NOMINAL → solo el estado de las 18:40 / mode=SAFE → [] 
+
+## GET /api/bridge/historical/telemetry
+- Sin filtros → 200, 20 lecturas
+- subsystem=THERMAL → 16 / subsystem=EPS → 4 (battery_voltage) 
+- timestamp_gte=18:40Z → 5 lecturas más recientes / timestamp_gte=19:00Z → [] 
+
+## POST /api/bridge/stream/commands
+- Comando válido, estación no disponible → 502 {"error": "Failed to send command", "detail": ...} 
+- Destino inexistente ("marte") → 400 {"error": "Invalid destination: marte"} 
+- Falta command_type → 422 con el campo que falta 
+- El comando fallido NO se guarda en el histórico (siguen 2 comandos).
+  En apps/bridge/api.py, store_command_data() solo se llama si el envío tiene éxito.
+  Propuesta: guardarlo siempre, con status FAILED si el envío falla.
