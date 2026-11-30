@@ -1,77 +1,36 @@
-import axios, { AxiosResponse } from "axios";
 import { Log } from "./Log.model";
-import { environment } from "../../../environments/environment.ts";
+import GscsService from "../../../services/gscs/GscsService";
+import { LogFilter } from "../../../services/gscs/types";
 
+// Antes: /api/logvault (interfaz antigua, ya no existe en el GSCS).
+// Ahora: /api/audit/ con los filtros de LogFilterSchema.
 class LogsService {
-  private readonly baseUrl: string = environment.REST_GSCS + "/logvault";
+  /** Logs de un día concreto (fecha local YYYY-MM-DD) o de las últimas `hours` horas. */
+  getLogs(level = "", date = "", hours = 24): Promise<Log[]> {
+    const filter: LogFilter = { level: level || undefined };
 
-  private readonly baseHeader: { headers: { Authorization: string } } = {
-    headers: {
-      Authorization: environment.BEARER_TOKEN,
-    },
-  };
-
-  // constructor() {}
-
-  getAllLogs(): Promise<AxiosResponse<Log[]>> {
-    console.log("Calling " + `${this.baseUrl}`);
-    return axios.get(`${this.baseUrl}`, this.baseHeader);
-  }
-
-  getLogsFilteredBy(query: string = ""): Promise<AxiosResponse<Log[]>> {
-    if (query.length === 0) {
-      return this.getAllLogs();
+    if (date) {
+      const start = new Date(`${date}T00:00:00`);
+      const end = new Date(`${date}T23:59:59.999`);
+      filter.timestamp_gte = start.toISOString();
+      filter.timestamp_lte = end.toISOString();
+    } else {
+      filter.timestamp_gte = new Date(
+        Date.now() - hours * 3_600_000,
+      ).toISOString();
     }
-    console.log("Calling " + `${this.baseUrl}/filter?${query}`);
-    return axios.get(`${this.baseUrl}/filter?${query}`, this.baseHeader);
+
+    return GscsService.getLogs(filter).then((logs) =>
+      [...logs].sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      ),
+    );
   }
 
-  /*
-  async getLogById(id: number): Promise<Log> {
-    const response: AxiosResponse<Log> = await axios.get(`${this.baseUrl}${id}/`, {
-      headers: {
-        Authorization: 'Bearer holis123',
-      },
-    });
-    return response.data;
+  getLogById(id: number): Promise<Log> {
+    return GscsService.getLogById(id);
   }
-
-
-  async createLog(log: Log): Promise<Log> {
-    const response: AxiosResponse<Log> = await axios.post(this.baseUrl, log, {
-      headers: {
-        Authorization: 'Bearer holis123',
-      },
-    });
-    return response.data;
-  }
-
-  async updateLog(id: number, log: Log): Promise<Log> {
-    const response: AxiosResponse<Log> = await axios.put(`${this.baseUrl}${id}/`, log, {
-      headers: {
-        Authorization: 'Bearer holis123',
-      },
-    });
-    return response.data;
-  }
-
-  async deleteLog(id: number): Promise<void> {
-    await axios.delete(`${this.baseUrl}${id}/`, {
-      headers: {
-        Authorization: 'Bearer holis123',
-      },
-    });
-  }
-
-  async deleteAllLogsBeforeDate(): Promise<void> {
-    await axios.delete(this.baseUrl, {
-      headers: {
-        Authorization: 'Bearer holis123',
-      },
-    });
-  }
-
-  */
 }
 
 export default new LogsService();

@@ -1,8 +1,10 @@
-import { FC, useEffect, useState } from "react";
+import { FC, useCallback, useEffect, useState } from "react";
 import "./Logs.css";
 import LogsService from "./LogsService";
 import { Log } from "./Log.model";
 import { IoSync } from "react-icons/io5";
+import { describeError } from "../../../services/gscs/GscsService";
+import { environment } from "../../../environments/environment.ts";
 
 const Logs: FC = () => {
   const [logs, setLogs] = useState<Log[]>([]);
@@ -11,44 +13,27 @@ const Logs: FC = () => {
   const [levelFilter, setLevelFilter] = useState<string>("");
   const [dateFilter, setDateFilter] = useState<string>("");
 
-  const fetchLogs = () => {
-    LogsService.getAllLogs()
-      .then((response) => {
-        setLogs(response.data);
-        console.log("Lo que se recibe " + response);
-      })
-      .catch((err) => {
-        console.log("Lo que se recibe en error " + err);
-        setError(
-          "Error fetching logs. Please try again later. Explanation: " + err,
-        );
-        setLogs([]);
-      });
-  };
-
-  const filterLogs = () => {
-    const params = new URLSearchParams();
-    if (levelFilter) params.append("level", levelFilter);
-    if (dateFilter) params.append("timestamp", dateFilter);
-
-    LogsService.getLogsFilteredBy(params.toString())
-      .then((response) => {
-        setLogs(response.data);
+  // Pide al GSCS (/api/audit/) los logs con los filtros actuales. Sin fecha,
+  // se muestran las últimas 24 h para no descargar todo el histórico.
+  const fetchLogs = useCallback(() => {
+    LogsService.getLogs(levelFilter, dateFilter)
+      .then((data) => {
+        setLogs(data);
+        setError(null);
       })
       .catch((err) => {
         setError(
-          "Error fetching filtered logs. Please try again later. Explanation: " +
-            err,
+          "Error fetching logs from the central server: " + describeError(err),
         );
         setLogs([]);
       });
-  };
+  }, [levelFilter, dateFilter]);
 
   useEffect(() => {
     fetchLogs();
-    const interval = setInterval(fetchLogs, 5000);
+    const interval = setInterval(fetchLogs, environment.POLLING_MS);
     return () => clearInterval(interval);
-  }, [levelFilter, dateFilter]);
+  }, [fetchLogs]);
 
   const getStatusClass = (level: string) => {
     switch (level) {
@@ -91,7 +76,7 @@ const Logs: FC = () => {
           className="logs-date"
         />
 
-        <button className="logs-button" onClick={filterLogs}>
+        <button className="logs-button" onClick={fetchLogs}>
           <IoSync />
         </button>
 
