@@ -73,3 +73,21 @@
 - El comando fallido NO se guarda en el histórico (siguen 2 comandos).
   En apps/bridge/api.py, store_command_data() solo se llama si el envío tiene éxito.
   Propuesta: guardarlo siempre, con status FAILED si el envío falla.
+
+---
+
+## Correcciones aplicadas en el servidor (GSCS)
+
+Rama: `feature/timescaledb-benchmark` del repositorio ground-stations-central-server.
+Todas las correcciones incluyen test automático salvo la 1. Tras ellas pasan los 78 tests.
+
+| # | Incidencia | Corrección |
+|---|---|
+| 1 | Cada consulta a `/audit/` generaba un log nuevo (bucle) | `get_all_logs` ya no registra las lecturas correctas, solo los errores 
+| 2 | 31 de 74 tests fallaban desde la incorporación de TimescaleDB | Los tests declaran `databases=["default", "timescale"]` 
+| 3 | `message_type` de estado: `"ST"` en datos y `"SM"` en documentación | Schema, ejemplo y tests alineados con el modelo (`"ST"`) 
+| 4 | Los históricos no devolvían el `id` | Schemas de salida (`...MessageOut`) que añaden `id` sin cambiar la entrada 
+| 5 | Los comandos que fallaban no se guardaban ni se registraban | Se guardan con `status="FAILED"` y se escribe un log de error 
+| 6 | El histórico salía en orden de inserción | Los endpoints históricos ordenan por `-timestamp` (más reciente primero) 
+| 7 | `/health`, `/processor/status` y `/` sin respuesta documentada, 401 "Undocumented" | `HealthSchema`, `ApiRootSchema` y `ErrorDetailSchema` declarados en `response=` 
+| 8 | Los filtros `source`/`destination` distinguían mayúsculas (alarma CRITICAL invisible) | Filtros con `__iexact` 
