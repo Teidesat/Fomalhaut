@@ -12,6 +12,19 @@ import satelliteData from "./sateliteStates.json";
 import telemetryData from "./telemetry.json";
 import modeData from "./currentMode.json";
 import "./SatelliteFlow.css";
+import GscsService, {
+  minutesAgoISO,
+  sortByTimestampDesc,
+} from "../../../../services/gscs/GscsService";
+import { environment } from "../../../../environments/environment.ts";
+
+/** Modos del GSCS (SystemMode en models.py) -> modos de sateliteStates.json.
+    Los que no aparecen aquí se usan tal cual. */
+const GSCS_MODE_TO_LOCAL: Record<string, string> = {
+  OFFLINE: "OFF",
+  AWAIT_LAUNCH: "AWAITING_LAUNCH",
+  CHECKING: "PERIPHERAL_CHECK",
+};
 
 interface Telemetry {
   [key: string]: string;
@@ -145,13 +158,49 @@ const SatelliteFlow = (): JSX.Element => {
   // Telemetría actual, normalizada para incluir señales auxiliares.
   // En esta versión se carga desde JSON estático; si se conecta a telemetría en
   // tiempo real, este estado sería actualizado desde un hook o contexto.
-  const [telemetry] = useState<Telemetry>(() =>
+    const [telemetry, setTelemetry] = useState<Telemetry>(() => 
     resolveAuxTelemetry(telemetryData)
   );
 
   // Modo de operación actual del satélite (por ejemplo SAFE, NOMINAL, etc.).
   // Se usa para calcular el estado esperado de cada componente.
-  const [mode] = useState(() => modeData?.mode ?? "UNKNOWN");
+    const [mode, setMode] = useState<string>(() => modeData?.mode ?? "UNKNOWN");
+
+  // Último StatusMessage GENERAL del GSCS: fija el modo y, si su campo `state`
+  // trae estados de componentes (p. ej. {"bms": "working"}), los superpone a la
+  // telemetría local. Si el servidor no responde se mantienen los JSON locales.
+  useEffect(() => {
+    let cancelled = false;
+    const loadStatus = async () => {
+      try {
+        const statuses = await GscsService.getStatus({
+          subsystem: "GENERAL",
+          timestamp_gte: minutesAgoISO(24 * 60),
+        });
+        const latest = sortByTimestampDesc(statuses)[0];
+        if (!latest || cancelled) return;
+        setMode(GSCS_MODE_TO_LOCAL[latest.mode] ?? latest.mode);
+        const componentStates = Object.fromEntries(
+          Object.entries(latest.state ?? {}).filter(
+            ([, v]) => typeof v === "string"
+          )
+        ) as Telemetry;
+        if (Object.keys(componentStates).length > 0) {
+          setTelemetry(
+            resolveAuxTelemetry({ ...telemetryData, ...componentStates })
+          );
+        }
+      } catch (err) {
+        console.warn("GSCS status not available, using local data:", err);
+      }
+    };
+    loadStatus();
+    const interval = setInterval(loadStatus, environment.POLLING_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
 
   // Nodo seleccionado para mostrar tooltip contextual con estado esperado/actual.
   const [selectedNode, setSelectedNode] = useState<{
