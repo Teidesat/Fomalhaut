@@ -19,7 +19,11 @@ const CommunicationsPage: React.FC = () => {
 
       <div className="messHistory">
         <h2 className="section-title">Message History</h2>
-        <MessageHistoryTable />
+        <MessageHistoryTable
+          commands={data.commands}
+          events={data.events}
+          loading={data.loading}
+        />
       </div>
 
       <div className="sendCommand">

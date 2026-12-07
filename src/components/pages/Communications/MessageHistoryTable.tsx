@@ -1,55 +1,75 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo } from "react";
 import "./MessageHistoryTable.css";
+import {
+  CommandMessage,
+  EventMessage,
+} from "../../../services/gscs/types";
 
-interface LogEntry {
-  id: number;
+// Antes esta tabla leía /api/logvault (logs del servidor). Ahora muestra el
+// tráfico real de mensajes almacenado por el GSCS: comandos y eventos.
+
+const MAX_ROWS = 100;
+
+interface Row {
+  key: string;
   timestamp: string;
-  level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
-  message: string;
+  type: "CMD" | "EVT";
+  route: string;
+  subsystem: string;
+  detail: string;
+  status: string;
 }
 
-const MessageHistoryTable: React.FC = () => {
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [levelFilter, _setLevelFilter] = useState<string>("");
-  const [dateFilter, _setDateFilter] = useState<string>("");
+const STATUS_CLASS: Record<string, string> = {
+  // Comandos
+  SENT: "status-info",
+  RECEIVED: "status-info",
+  ACCEPTED: "status-debug",
+  EXECUTED: "status-debug",
+  FAILED: "status-error",
+  // Eventos
+  INFO: "status-info",
+  WARNING: "status-warning",
+  CRITICAL: "status-critical",
+};
 
-  const fetchLogs = () => {
-    const params = new URLSearchParams();
-    if (levelFilter) params.append("level", levelFilter);
-    if (dateFilter) params.append("timestamp", dateFilter); // formato ISO: yyyy-mm-dd
+const toRows = (commands: CommandMessage[], events: EventMessage[]): Row[] => {
+  const rows: Row[] = [
+    ...commands.map((c, i) => ({
+      key: `cmd-${c.id ?? i}`,
+      timestamp: c.timestamp,
+      type: "CMD" as const,
+      route: `${c.source} → ${c.destination}`,
+      subsystem: c.subsystem,
+      detail: `${c.command_type} ${JSON.stringify(c.parameters ?? {})}`,
+      status: c.status,
+    })),
+    ...events.map((e, i) => ({
+      key: `evt-${e.id ?? i}`,
+      timestamp: e.timestamp,
+      type: "EVT" as const,
+      route: `${e.source} → ${e.destination}`,
+      subsystem: e.subsystem,
+      detail: `${e.code}: ${e.description}`,
+      status: e.severity,
+    })),
+  ];
+  return rows
+    .sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    )
+    .slice(0, MAX_ROWS);
+};
 
-    fetch(`http://localhost:8000/api/logvault/filter?${params.toString()}`, {
-      headers: {
-        Authorization: "Bearer holis123",
-      },
-    })
-      .then((res) => res.json())
-      .then((data) => setLogs(data))
-      .catch((err) => console.error("Error fetching logs:", err));
-  };
+interface Props {
+  commands: CommandMessage[];
+  events: EventMessage[];
+  loading: boolean;
+}
 
-  useEffect(() => {
-    fetchLogs();
-    const interval = setInterval(fetchLogs, 10000);
-    return () => clearInterval(interval);
-  }, [levelFilter, dateFilter, fetchLogs]);
-
-  const getStatusClass = (level: string) => {
-    switch (level) {
-      case "DEBUG":
-        return "status-debug";
-      case "INFO":
-        return "status-info";
-      case "WARNING":
-        return "status-warning";
-      case "ERROR":
-        return "status-error";
-      case "CRITICAL":
-        return "status-critical";
-      default:
-        return "";
-    }
-  };
+const MessageHistoryTable: React.FC<Props> = ({ commands, events, loading }) => {
+  const rows = useMemo(() => toRows(commands, events), [commands, events]);
 
   return (
     <div className="message-history-container">
@@ -57,18 +77,29 @@ const MessageHistoryTable: React.FC = () => {
         <thead>
           <tr>
             <th>Timestamp</th>
-            <th>Level</th>
-            <th>Message</th>
+            <th>Type</th>
+            <th>Route</th>
+            <th>Subsystem</th>
+            <th>Detail</th>
             <th>Status</th>
           </tr>
         </thead>
         <tbody>
-          {logs.map((log) => (
-            <tr key={log.id}>
-              <td>{new Date(log.timestamp).toLocaleString()}</td>
-              <td>{log.level}</td>
-              <td>{log.message}</td>
-              <td className={getStatusClass(log.level)}>{log.level}</td>
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={6}>
+                {loading ? "Loading…" : "No messages in the last 24 h."}
+              </td>
+            </tr>
+          )}
+          {rows.map((row) => (
+            <tr key={row.key}>
+              <td>{new Date(row.timestamp).toLocaleString()}</td>
+              <td>{row.type}</td>
+              <td>{row.route}</td>
+              <td>{row.subsystem}</td>
+              <td>{row.detail}</td>
+              <td className={STATUS_CLASS[row.status] ?? ""}>{row.status}</td>
             </tr>
           ))}
         </tbody>
