@@ -27,7 +27,8 @@ const lastMessageFor = (
     ...data.recentTelemetry,
     ...data.events,
     ...data.status,
-    ...data.commands,
+    // Un comando que no llegó a su destino no demuestra que el enlace funcione
+    ...data.commands.filter((c) => c.status !== "FAILED"),
   ];
   let latest: number | null = null;
   for (const m of all) {
