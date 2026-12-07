@@ -49,3 +49,26 @@
 .command-form button:hover {
   background-color: #2563eb;
 }
+
+
+.command-form button:disabled {
+  background-color: #475569;
+  cursor: not-allowed;
+}
+
+.command-result {
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+
+.command-result-success {
+  border: 1px solid #22c55e;
+  color: #22c55e;
+}
+
+.command-result-error {
+  border: 1px solid #ef4444;
+  color: #f87171;
+}

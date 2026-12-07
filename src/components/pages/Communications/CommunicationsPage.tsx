@@ -28,7 +28,7 @@ const CommunicationsPage: React.FC = () => {
 
       <div className="sendCommand">
         <h2 className="section-title">Send Command</h2>
-        <CommandForm />
+        <CommandForm onCommandSent={data.refresh} />
       </div>
     </div>
   );
